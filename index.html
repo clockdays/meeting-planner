@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>US and UK Meeting Planner: Overlapping Work Hours | ClockDays</title>
+<meta name="description" content="Pick a date and see which hours overlap between London, New York, Chicago, Denver and Los Angeles. Handles the weeks when US and UK clocks change on different dates.">
+<style>
+  body { margin:0; font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; color:#1b2330; background:#f6f8fb; }
+  main { max-width:820px; margin:0 auto; padding:28px 16px 48px; }
+  h1 { font-size:1.75rem; margin:0 0 6px; line-height:1.25; }
+  .lead { color:#3b4656; margin:0 0 18px; }
+  .bar { display:flex; gap:12px; align-items:end; flex-wrap:wrap; margin-bottom:14px; }
+  label { font-weight:600; display:block; margin-bottom:4px; }
+  input { font:inherit; padding:7px 10px; border:1px solid #c9d1dd; border-radius:8px; }
+  .wrap { overflow-x:auto; background:#fff; border:1px solid #e3e7ee; border-radius:12px; }
+  table { border-collapse:collapse; width:100%; min-width:560px; font-variant-numeric:tabular-nums; }
+  th, td { padding:7px 10px; text-align:center; border-bottom:1px solid #eef1f5; }
+  th { background:#f2f5f9; font-size:.9rem; }
+  td.work { background:#eaf3ff; }
+  tr.all td { background:#d7f0df; font-weight:700; }
+  .sum { margin:12px 0 0; font-weight:600; }
+  .notes { margin-top:28px; color:#2d3745; }
+  .notes h2 { font-size:1.15rem; margin:22px 0 6px; }
+  a { color:#1d6fe0; }
+  .key span { display:inline-block; width:12px; height:12px; border-radius:3px; margin:0 4px 0 12px; vertical-align:-1px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>US and UK meeting planner</h1>
+  <p class="lead">Pick a date. Each row is one hour, shown in London and four US time zones. Blue cells fall inside 9 AM to 5 PM on a weekday; a green row works for everyone.</p>
+  <div class="bar">
+    <div><label for="d">Meeting date</label><input type="date" id="d"></div>
+    <div class="key"><span style="background:#eaf3ff"></span>Working hours <span style="background:#d7f0df"></span>Everyone in hours</div>
+  </div>
+  <div class="wrap"><table><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table></div>
+  <p class="sum" id="sum"></p>
+
+  <section class="notes">
+    <h2>Why the overlap changes in March and November</h2>
+    <p>The US and the UK change their clocks on different Sundays. In 2027 the US moves forward on 14 March and the UK on 28 March, so for two weeks London is only 4 hours ahead of New York instead of 5. The same thing happens in reverse from 31 October to 7 November. A meeting that has always been "2 PM London, 9 AM New York" lands an hour early for one side during those weeks.</p>
+    <h2>Tips for a regular cross-Atlantic meeting</h2>
+    <p>Book it in one city's time and let the calendar convert it for everyone else. Write the city name, not "EST" or "GMT", because those labels are wrong for half the year. And if Los Angeles is on the call, there is no 9-to-5 overlap with London at all: 9 AM in California is already 5 PM in London. Record the meeting or rotate who takes the early or late slot.</p>
+    <h2>Related tools</h2>
+    <p>See the current time in every US state and many world cities on the <a href="https://clockdays.com/world-clock/">ClockDays world clock</a>, or check one zone such as <a href="https://clockdays.com/time-zone/est/">Eastern Time</a> or <a href="https://clockdays.com/time-zone/gmt/">GMT</a>.</p>
+    <p style="font-size:.85rem;color:#5b6575">Made by <a href="https://clockdays.com/">ClockDays</a>. Times come from your browser's own time zone data. Source on <a href="https://github.com/clockdays/meeting-planner">GitHub</a>.</p>
+  </section>
+</main>
+<script>
+const ZONES = [
+  { tz: 'Europe/London', label: 'London' },
+  { tz: 'America/New_York', label: 'New York' },
+  { tz: 'America/Chicago', label: 'Chicago' },
+  { tz: 'America/Denver', label: 'Denver' },
+  { tz: 'America/Los_Angeles', label: 'Los Angeles' }
+];
+
+// Offset of a time zone (in minutes) at a given instant.
+function offsetMinutes(tz, instant) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit'
+  }).formatToParts(instant).map(x => [x.type, x.value]));
+  const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+  return Math.round((asUTC - instant.getTime()) / 60000);
+}
+
+// The instant when it is `hour`:00 on `isoDate` in time zone `tz`.
+function instantFor(tz, isoDate, hour) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const guess = Date.UTC(y, m - 1, d, hour);
+  let t = guess - offsetMinutes(tz, new Date(guess)) * 60000;
+  t = guess - offsetMinutes(tz, new Date(t)) * 60000; // second pass settles DST edges
+  return new Date(t);
+}
+
+function localParts(tz, instant) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', weekday: 'short'
+  }).formatToParts(instant).map(x => [x.type, x.value]));
+  return { hour: +p.hour, minute: +p.minute, weekday: p.weekday };
+}
+
+function rows(isoDate, startHour = 6, endHour = 22) {
+  const out = [];
+  for (let h = startHour; h <= endHour; h++) {
+    const at = instantFor(ZONES[0].tz, isoDate, h);
+    const cells = ZONES.map(z => {
+      const lp = localParts(z.tz, at);
+      return { ...lp, work: lp.hour >= 9 && lp.hour < 17 && lp.weekday !== 'Sat' && lp.weekday !== 'Sun' };
+    });
+    out.push({ at, cells, allWork: cells.every(c => c.work) });
+  }
+  return out;
+}
+
+
+const fmt = c => { const h = c.hour % 12 || 12; return h + ':' + String(c.minute).padStart(2, '0') + (c.hour < 12 ? ' AM' : ' PM'); };
+const dEl = document.getElementById('d');
+const n = new Date();
+while (n.getDay() === 0 || n.getDay() === 6) n.setDate(n.getDate() + 1); // start on a weekday
+dEl.value = [n.getFullYear(), String(n.getMonth() + 1).padStart(2, '0'), String(n.getDate()).padStart(2, '0')].join('-');
+document.getElementById('head').innerHTML = ZONES.map(z => '<th>' + z.label + '</th>').join('');
+function draw() {
+  if (!dEl.value) return;
+  const r = rows(dEl.value);
+  document.getElementById('body').innerHTML = r.map(x =>
+    '<tr class="' + (x.allWork ? 'all' : '') + '">' + x.cells.map(c => '<td class="' + (c.work ? 'work' : '') + '">' + fmt(c) + '</td>').join('') + '</tr>').join('');
+  const wd = new Date(dEl.value + 'T12:00:00Z').getUTCDay();
+  if (wd === 0 || wd === 6) { document.getElementById('sum').textContent = 'That date is a weekend, so no cells are marked as working hours. Pick a weekday to see the overlap.'; return; }
+  const all = r.filter(x => x.allWork).length;
+  const ny = r.filter(x => x.cells[0].work && x.cells[1].work).length;
+  document.getElementById('sum').textContent = all
+    ? all + ' hour' + (all > 1 ? 's' : '') + ' work for all five cities on this date.'
+    : 'No hour fits all five cities inside 9 to 5. London and New York share ' + ny + ' working hour' + (ny === 1 ? '' : 's') + '.';
+}
+dEl.addEventListener('input', draw);
+draw();
+</script>
+</body>
+</html>
